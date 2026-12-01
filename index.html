@@ -48,13 +48,10 @@
   .entry .lieu{font-size:.9rem;font-weight:600;margin-top:2px}
   .entry .trav{font-size:.9rem;color:var(--muted);overflow-wrap:anywhere}
   .empty{color:var(--muted);font-size:.95rem;margin:8px 0 0}
-  .solde{font-size:1.6rem;font-weight:700;margin:6px 0 2px}
-  .solde.neg{color:var(--err)}
-  .solde-det{font-size:.9rem;color:var(--muted)}
-  details.compte{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
-  details.compte summary{cursor:pointer;font-size:.9rem;color:var(--accent);font-weight:600}
-  details.compte form{margin-top:12px}
-  .aide{font-size:.85rem;color:var(--muted);margin:0 0 12px}
+  .solde{font-weight:600}
+  .solde b{font-size:1.25rem;white-space:nowrap}
+  .solde b.neg{color:var(--err)}
+  .solde small{display:block;font-size:.85rem;font-weight:400;color:var(--muted);margin-top:2px}
 </style>
 </head>
 <body>
@@ -64,24 +61,6 @@
     <button role="tab" data-onglet="Florian" aria-selected="true">Florian</button>
     <button role="tab" data-onglet="Simon" aria-selected="false">Simon</button>
   </div>
-
-  <section class="card" id="carteSolde">
-    <h2 id="titreSolde">Heures restantes</h2>
-    <div class="solde" id="solde"></div>
-    <div class="solde-det" id="soldeDet">Chargement…</div>
-    <details class="compte" id="blocCompte">
-      <summary>Saisir un nouveau compte d’heures</summary>
-      <form id="formCompte">
-        <p class="aide">Indique le nombre d’heures disponibles à une date. Toutes les interventions faites après cette date en seront décomptées. Le compte le plus récent remplace les précédents.</p>
-        <div class="row">
-          <div><label for="dateCompte">Date</label><input type="date" id="dateCompte" required></div>
-          <div><label for="heuresCompte">Heures sur le compte</label><input type="text" id="heuresCompte" inputmode="decimal" placeholder="ex. 40 ou 12,5" required></div>
-        </div>
-        <button class="btn" id="envoyerCompte">Enregistrer le compte</button>
-        <div class="msg" id="msgCompte"></div>
-      </form>
-    </details>
-  </section>
 
   <form class="card" id="form">
     <div class="full"><label for="date">Date</label><input type="date" id="date" required></div>
@@ -95,6 +74,8 @@
     <button class="btn" id="envoyer">Enregistrer</button>
     <div class="msg" id="msg"></div>
   </form>
+
+  <div class="card solde" id="carteSolde"><span>Solde : <b id="solde">…</b></span><small id="soldeDet"></small></div>
 
   <section class="card">
     <div class="head">
@@ -125,7 +106,6 @@ function demanderCode(){ code = prompt("Code d'accès :") || ''; store.set('code
 if(!code) demanderCode();
 
 $('date').value = now.toLocaleDateString('sv-SE');
-$('dateCompte').value = now.toLocaleDateString('sv-SE');
 
 // ---- utilitaires
 const minutes = h => { const [a,b] = h.split(':').map(Number); return a*60 + b; };
@@ -158,10 +138,6 @@ document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click
 function reinitialiser(){
   $('form').reset();
   $('date').value = new Date().toLocaleDateString('sv-SE');
-  $('formCompte').reset();
-  $('dateCompte').value = new Date().toLocaleDateString('sv-SE');
-  $('blocCompte').open = false;
-  $('msgCompte').textContent = '';
   majDuree();
   effacerMsg();
 }
@@ -214,53 +190,23 @@ function afficher(lignes){
   });
 }
 
-// ---- compte d'heures : solde restant (propre à chaque personne)
+// ---- solde : lu dans l'onglet « Compte » du Sheet (propre à chaque personne)
 let requeteSolde = 0;
 async function chargerSolde(){
   const n = ++requeteSolde;
-  $('titreSolde').textContent = 'Heures restantes – ' + onglet;
-  $('solde').textContent = ''; $('solde').className = 'solde';
-  $('soldeDet').textContent = 'Chargement…';
+  $('solde').textContent = '…'; $('solde').className = ''; $('soldeDet').textContent = '';
   try{
     const r = await fetch(`${API_URL}?quoi=solde&onglet=${encodeURIComponent(onglet)}&code=${encodeURIComponent(code)}`);
     const d = await r.json();
     if(n !== requeteSolde) return;
-    if(!d.ok) throw new Error(d.erreur);
-    if(!('compte' in d)) { $('soldeDet').textContent = 'Le script Google doit être mis à jour pour afficher le solde.'; return; }
-    if(!d.compte){ $('soldeDet').textContent = 'Aucun compte d’heures enregistré pour ' + onglet + '.'; return; }
+    if(!d.ok || !('compte' in d) || !d.compte){ $('solde').textContent = '–'; return; }
     $('solde').textContent = fmtHMs(d.restant);
-    if(d.restant < 0) $('solde').className = 'solde neg';
-    const dc = new Date(d.compte.date + 'T00:00').toLocaleDateString('fr-FR');
-    $('soldeDet').textContent = `Compte de ${fmtHM(d.compte.heures)} au ${dc} · ${fmtHM(d.utilisees)} utilisées depuis (${d.interventions} intervention${d.interventions > 1 ? 's' : ''})`
-      + (d.restant < 0 ? ' · compte dépassé' : '');
+    if(d.restant < 0) $('solde').className = 'neg';
+    $('soldeDet').textContent = `${fmtHM(d.compte.heures)} au ${new Date(d.compte.date + 'T00:00').toLocaleDateString('fr-FR')} − ${fmtHM(d.utilisees)}`;
   }catch(e){
-    if(n === requeteSolde) $('soldeDet').textContent = 'Impossible de charger le solde.';
+    if(n === requeteSolde) $('solde').textContent = '–';
   }
 }
-
-$('formCompte').addEventListener('submit', async ev => {
-  ev.preventDefault();
-  const msg = $('msgCompte'), btn = $('envoyerCompte');
-  const brut = $('heuresCompte').value.trim().replace(',', '.');
-  let heures = Number(brut);
-  const hm = brut.match(/^(\d+)\s*[:h]\s*(\d{1,2})$/i);   // accepte aussi « 12:30 » ou « 12h30 »
-  if(hm) heures = Number(hm[1]) + Number(hm[2]) / 60;
-  if(!brut || !isFinite(heures) || heures < 0){ msg.className = 'msg err'; msg.textContent = 'Nombre d’heures invalide.'; return; }
-  btn.disabled = true; msg.className = 'msg'; msg.textContent = 'Enregistrement…';
-  try{
-    const r = await fetch(API_URL, { method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'},
-      body: JSON.stringify({ code, onglet, type: 'compte', date: $('dateCompte').value, heures }) });
-    const d = await r.json();
-    if(!d.ok) throw new Error(d.erreur);
-    msg.textContent = `Compte de ${onglet} enregistré.`;
-    $('heuresCompte').value = '';
-    setTimeout(() => { $('msgCompte').textContent = ''; $('blocCompte').open = false; }, 2500);
-    chargerSolde();
-  }catch(e){
-    msg.className = 'msg err';
-    msg.textContent = e.message === 'code' ? 'Code d’accès incorrect.' : 'Erreur, réessayez.';
-  }finally{ btn.disabled = false; }
-});
 
 // ---- enregistrement
 $('form').addEventListener('submit', async ev => {
